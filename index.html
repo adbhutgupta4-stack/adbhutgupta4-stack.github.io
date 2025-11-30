@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>3D Face Skeleton Analyzer</title>
+  <style>
+    body { margin:0; font-family: Arial; background:#f0f0f0; display:flex; flex-direction:column; align-items:center; }
+    canvas { border: 1px solid #333; }
+    input { margin-top: 20px; }
+    #three-container { width: 600px; height: 600px; margin-top: 20px; }
+  </style>
+</head>
+<body>
+  <h1>3D Face Skeleton Analyzer</h1>
+  <input type="file" id="imageUpload" accept="image/*">
+  <div id="three-container"></div>
+
+  <!-- Libraries -->
+  <script defer src="https://cdn.jsdelivr.net/npm/three@0.150.1/build/three.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/three@0.150.1/examples/js/controls/OrbitControls.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/face-api.js"></script>
+
+  <script>
+    let scene, camera, renderer, controls;
+
+    function initThreeJS() {
+      const container = document.getElementById('three-container');
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0xf0f0f0);
+
+      camera = new THREE.PerspectiveCamera(45, container.clientWidth/container.clientHeight, 0.1, 1000);
+      camera.position.set(0, 0, 400);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(container.clientWidth, container.clientHeight);
+      container.appendChild(renderer.domElement);
+
+      controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+
+      // Light
+      const light = new THREE.PointLight(0xffffff, 1);
+      light.position.set(200, 200, 200);
+      scene.add(light);
+
+      animate();
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    function addLandmarks3D(landmarks) {
+      // Clear previous
+      while(scene.children.length > 1) scene.remove(scene.children[1]); // keep light
+
+      const material = new THREE.PointsMaterial({ color: 0xff0000, size: 3 });
+      const points = landmarks.map(pt => new THREE.Vector3(pt.x - 250, -pt.y + 250, 0)); // center approx
+
+      const geometry = new THREE.BufferGeometry().setFromPoints(points);
+      const pointCloud = new THREE.Points(geometry, material);
+      scene.add(pointCloud);
+
+      // Optional: add wireframe lines connecting key points
+      const connectPairs = [
+        [0,16],[17,21],[22,26],[27,30],[31,35],[36,41],[42,47],[48,59],[60,67]
+      ];
+      connectPairs.forEach(pair => {
+        for(let i=pair[0]; i<pair[1]; i++){
+          const geometryLine = new THREE.BufferGeometry().setFromPoints([
+            points[i], points[i+1]
+          ]);
+          const line = new THREE.Line(geometryLine, new THREE.LineBasicMaterial({color:0x00ff00}));
+          scene.add(line);
+        }
+      });
+    }
+
+    // Load models
+    Promise.all([
+      faceapi.nets.tinyFaceDetector.loadFromUri('https://justadummycdn.com/models'),
+      faceapi.nets.faceLandmark68Net.loadFromUri('https://justadummycdn.com/models')
+    ]).then(()=>{ console.log("Models loaded"); });
+
+    initThreeJS();
+
+    document.getElementById('imageUpload').addEventListener('change', async () => {
+      const file = document.getElementById('imageUpload').files[0];
+      const img = await faceapi.bufferToImage(file);
+      const detections = await faceapi.detectSingleFace(img, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks();
+      if(detections && detections.landmarks){
+        addLandmarks3D(detections.landmarks.positions);
+      } else {
+        alert("Face not detected. Try another photo.");
+      }
+    });
+  </script>
+</body>
+</html>
